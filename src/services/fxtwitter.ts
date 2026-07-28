@@ -24,6 +24,9 @@ export const createFxTwitterClient = (config: FxTwitterClientConfig = {}): FxTwi
       url.searchParams.set("with_replies", "1");
 
       const response = await clientFetch(url, {
+        headers: {
+          "user-agent": "twimes/0.1 (+https://github.com/su8ru/twimes)",
+        },
         method: "GET",
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });

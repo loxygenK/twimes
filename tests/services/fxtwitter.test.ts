@@ -28,6 +28,9 @@ describe("createFxTwitterClient", () => {
       ["with_replies", "1"],
     ]);
     expect(init).toEqual({
+      headers: {
+        "user-agent": "twimes/0.1 (+https://github.com/su8ru/twimes)",
+      },
       method: "GET",
       signal: timeoutSignal,
     });
