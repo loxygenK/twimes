@@ -13,9 +13,6 @@
       "persist": true,
     },
   },
-  "triggers": {
-    "crons": ["* * * * *"],
-  },
   "durable_objects": {
     "bindings": [
       {
@@ -30,9 +27,7 @@
       "new_sqlite_classes": ["TwimesCoordinator"],
     },
   ],
-  "vars": {
-    "DISCORD_CHANNEL_ID": "1017369261984993310",
-    "TWITTER_USER_ID": "929546302429343745",
-    "TWITTER_USERNAME": "su8ru_n",
+  "secrets": {
+    "required": ["DISCORD_BOT_TOKEN"],
   },
 }

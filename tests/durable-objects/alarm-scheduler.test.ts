@@ -3,62 +3,34 @@ import { describe, expect, it } from "vitest";
 import {
   ensurePollingAlarm,
   POLL_INTERVAL_MS,
+  runPollingAlarm,
   scheduleNextPollingAlarm,
-  WATCHDOG_BOOTSTRAP_DELAY_MS,
+  START_ALARM_DELAY_MS,
 } from "../../src/durable-objects/alarm-scheduler";
 
 const NOW = 1_800_000_000_000;
 
 describe("alarm scheduler", () => {
-  it("does not read or schedule an alarm while polling is running", async () => {
-    const storage = createFakeAlarmStorage({ alarmTime: null });
-
-    const result = await ensurePollingAlarm({
-      isPolling: true,
-      now: () => NOW,
-      storage,
-    });
-
-    expect(result).toEqual({
-      alarmScheduled: false,
-      alarmTime: null,
-      status: "poll_running",
-    });
-    expect(storage.calls).toEqual([]);
-  });
-
   it("keeps an existing alarm", async () => {
     const storage = createFakeAlarmStorage({ alarmTime: NOW + 10_000 });
 
-    const result = await ensurePollingAlarm({
-      isPolling: false,
+    await ensurePollingAlarm({
       now: () => NOW,
       storage,
     });
 
-    expect(result).toEqual({
-      alarmScheduled: false,
-      alarmTime: NOW + 10_000,
-      status: "already_scheduled",
-    });
     expect(storage.calls).toEqual(["getAlarm"]);
   });
 
-  it("bootstraps an alarm when no poll is running and no alarm exists", async () => {
+  it("bootstraps an alarm when no alarm exists", async () => {
     const storage = createFakeAlarmStorage({ alarmTime: null });
 
-    const result = await ensurePollingAlarm({
-      isPolling: false,
+    await ensurePollingAlarm({
       now: () => NOW,
       storage,
     });
 
-    expect(result).toEqual({
-      alarmScheduled: true,
-      alarmTime: NOW + WATCHDOG_BOOTSTRAP_DELAY_MS,
-      status: "scheduled",
-    });
-    expect(storage.calls).toEqual(["getAlarm", `setAlarm:${NOW + WATCHDOG_BOOTSTRAP_DELAY_MS}`]);
+    expect(storage.calls).toEqual(["getAlarm", `setAlarm:${NOW + START_ALARM_DELAY_MS}`]);
   });
 
   it("schedules the next polling alarm 30 seconds later", async () => {
@@ -71,6 +43,65 @@ describe("alarm scheduler", () => {
 
     expect(alarmTime).toBe(NOW + POLL_INTERVAL_MS);
     expect(storage.calls).toEqual([`setAlarm:${NOW + POLL_INTERVAL_MS}`]);
+  });
+
+  it("schedules the next alarm before polling", async () => {
+    const calls: string[] = [];
+
+    await runPollingAlarm({
+      now: () => NOW,
+      poll: async () => {
+        calls.push("poll");
+      },
+      recordPollFailure: () => {
+        calls.push("recordPollFailure");
+      },
+      storage: {
+        setAlarm: async (alarmTime) => {
+          calls.push(`setAlarm:${toTimestamp(alarmTime)}`);
+        },
+      },
+    });
+
+    expect(calls).toEqual([`setAlarm:${NOW + POLL_INTERVAL_MS}`, "poll"]);
+  });
+
+  it("records a poll failure without rejecting", async () => {
+    const error = new Error("fxtwitter unavailable");
+    const recordPollFailure = vi.fn();
+
+    await expect(
+      runPollingAlarm({
+        now: () => NOW,
+        poll: async () => {
+          throw error;
+        },
+        recordPollFailure,
+        storage: createFakeAlarmStorage({ alarmTime: null }),
+      }),
+    ).resolves.toBeUndefined();
+    expect(recordPollFailure).toHaveBeenCalledWith(error);
+  });
+
+  it("propagates an alarm scheduling failure without polling", async () => {
+    const error = new Error("storage unavailable");
+    const poll = vi.fn<() => Promise<void>>();
+    const recordPollFailure = vi.fn();
+
+    await expect(
+      runPollingAlarm({
+        now: () => NOW,
+        poll,
+        recordPollFailure,
+        storage: {
+          setAlarm: async () => {
+            throw error;
+          },
+        },
+      }),
+    ).rejects.toThrow(error);
+    expect(poll).not.toHaveBeenCalled();
+    expect(recordPollFailure).not.toHaveBeenCalled();
   });
 });
 
@@ -91,10 +122,12 @@ const createFakeAlarmStorage = (options: { alarmTime: number | null }): FakeAlar
     },
 
     setAlarm: async (nextAlarmTime) => {
-      const nextAlarmTimeNumber =
-        nextAlarmTime instanceof Date ? nextAlarmTime.getTime() : nextAlarmTime;
+      const nextAlarmTimeNumber = toTimestamp(nextAlarmTime);
       calls.push(`setAlarm:${nextAlarmTimeNumber}`);
       alarmTime = nextAlarmTimeNumber;
     },
   };
 };
+
+const toTimestamp = (alarmTime: number | Date): number =>
+  alarmTime instanceof Date ? alarmTime.getTime() : alarmTime;

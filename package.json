@@ -7,7 +7,7 @@
   "author": "NISHIZAWA Shuntaro <me@s2n.tech>",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --test-scheduled",
+    "dev": "wrangler dev",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint",
