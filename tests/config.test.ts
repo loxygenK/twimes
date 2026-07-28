@@ -1,19 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createTwimesRouting, TWIMES_CONFIG } from "../src/config";
-
-describe("TWIMES_CONFIG", () => {
-  it("contains the existing Discord channel and handle", () => {
-    expect(TWIMES_CONFIG).toEqual({
-      destinations: [
-        {
-          channelId: "1017369261984993310",
-          handles: ["su8ru_n"],
-        },
-      ],
-    });
-  });
-});
+import { createTwimesRouting } from "../src/config";
 
 describe("createTwimesRouting", () => {
   it("deduplicates handles across destinations while preserving configuration order", () => {

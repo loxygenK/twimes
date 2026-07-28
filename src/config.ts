@@ -46,7 +46,7 @@ export const TWIMES_CONFIG: TwimesConfig = {
   destinations: [
     {
       channelId: "1017369261984993310",
-      handles: ["su8ru_n"],
+      handles: ["su8ru_n", "su8ru_c"],
     },
   ],
 };
