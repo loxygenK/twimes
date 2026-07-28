@@ -33,7 +33,7 @@ describe("alarm scheduler", () => {
     expect(storage.calls).toEqual(["getAlarm", `setAlarm:${NOW + START_ALARM_DELAY_MS}`]);
   });
 
-  it("schedules the next polling alarm 30 seconds later", async () => {
+  it("schedules the next polling alarm 10 seconds later", async () => {
     const storage = createFakeAlarmStorage({ alarmTime: null });
 
     const alarmTime = await scheduleNextPollingAlarm({
@@ -41,6 +41,7 @@ describe("alarm scheduler", () => {
       storage,
     });
 
+    expect(POLL_INTERVAL_MS).toBe(10_000);
     expect(alarmTime).toBe(NOW + POLL_INTERVAL_MS);
     expect(storage.calls).toEqual([`setAlarm:${NOW + POLL_INTERVAL_MS}`]);
   });

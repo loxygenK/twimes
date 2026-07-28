@@ -1,4 +1,4 @@
-export const POLL_INTERVAL_MS = 30_000;
+export const POLL_INTERVAL_MS = 10_000;
 export const START_ALARM_DELAY_MS = 1_000;
 
 type AlarmStorage = Pick<DurableObjectStorage, "getAlarm" | "setAlarm">;

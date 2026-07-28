@@ -4,7 +4,7 @@ Forward posts from multiple X handles to Discord through fxtwitter and Cloudflar
 
 ```text
 fxtwitter timelines (one request per unique handle)
-  -> Durable Object alarm (every 30 seconds)
+  -> Durable Object alarm (every 10 seconds)
   -> Discord destinations
 ```
 
@@ -77,7 +77,7 @@ Call this endpoint after deployment and whenever the alarm has stopped.
 
 ## Polling behavior
 
-- Every alarm schedules the next alarm 30 seconds later before polling.
+- Every alarm schedules the next alarm 10 seconds later before polling.
 - Each unique handle is fetched once from the first fxtwitter statuses page with `count=100` and
   replies included.
 - Normal posts, replies, quotes, and reposts are forwarded as `fxtwitter.com` status URLs.
