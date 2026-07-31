@@ -8,7 +8,9 @@ export { TwimesCoordinator } from "./durable-objects/twimes-coordinator";
 export const app = new Hono<{ Bindings: Env }>();
 
 app.get("/", (c) => c.text("ok"));
-app.post("/start", async (c) => await forwardToCoordinator(c.env, c.req.raw));
+app.get("/setup", async (c) => await forwardToCoordinator(c.env, c.req.raw));
+app.post("/setup/start", async (c) => await forwardToCoordinator(c.env, c.req.raw));
+app.get("/setup/callback", async (c) => await forwardToCoordinator(c.env, c.req.raw));
 
 export default {
   fetch: app.fetch,

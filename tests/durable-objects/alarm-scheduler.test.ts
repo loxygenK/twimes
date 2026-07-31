@@ -68,7 +68,7 @@ describe("alarm scheduler", () => {
   });
 
   it("records a poll failure without rejecting", async () => {
-    const error = new Error("fxtwitter unavailable");
+    const error = new Error("X API unavailable");
     const recordPollFailure = vi.fn();
 
     await expect(
