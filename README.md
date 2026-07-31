@@ -1,105 +1,207 @@
 # twimes
 
-Forward posts from multiple X handles to Discord through fxtwitter and Cloudflare Workers.
+Forward posts from multiple X accounts to Discord with Cloudflare Workers.
 
 ```text
-fxtwitter timelines (one request per unique handle)
+X API user timelines (OAuth 2.0 client and token per source)
   -> Durable Object alarm (every 10 seconds)
+  -> source checkpoint
   -> Discord destinations
 ```
 
-## Setup
+X API is used for OAuth account verification and fetching posts. The fxtwitter API is not used;
+Discord messages contain `fxtwitter.com` status URLs only for embeds.
 
-### Destinations
+## Configure sources and destinations
 
 Edit `TWIMES_CONFIG` in `src/config.ts`:
 
 ```ts
 export const TWIMES_CONFIG: TwimesConfig = {
+  sources: {
+    account_a: { handle: "account_a" },
+    account_b: { handle: "account_b" },
+  },
   destinations: [
     {
-      channelId: "1017369261984993310",
-      handles: ["su8ru_n", "another_handle"],
+      channelId: "discord-channel-id",
+      sourceIds: ["account_a", "account_b"],
     },
     {
       channelId: "another-discord-channel-id",
-      handles: ["su8ru_n"],
+      sourceIds: ["account_a"],
     },
   ],
 };
 ```
 
-Handles are used exactly as written and are not normalized. Duplicate channel IDs and duplicate
-handles within one destination are rejected. A handle shared by multiple destinations is fetched
-once, then routed to each configured channel in order.
+- A source ID contains lowercase letters, digits, `_`, or `-`.
+- A handle contains only letters, digits, and `_`, without a leading `@`.
+- A Discord channel ID is a decimal Snowflake.
+- A source is fetched once per poll and routed to its destinations in configuration order.
+- A source that is not referenced by any destination remains available in `/setup` but is not
+  polled.
+- Unknown source IDs, duplicate source IDs within one destination, and duplicate channel IDs are
+  rejected at startup.
 
-### Workers secrets
+## Create an X App for each source
 
-For local development, create `.dev.vars`:
+Each source uses the OAuth client issued from that source account.
 
-```dotenv
-DISCORD_BOT_TOKEN=...
+1. Create one X Developer App per source account.
+2. Enable OAuth 2.0 and choose a confidential client type, such as Web App or Automated App/bot.
+3. Give the App read access.
+4. Register this exact callback URL in every App:
+
+   ```text
+   ${PUBLIC_ORIGIN}/setup/callback
+   ```
+
+5. Save each App's OAuth 2.0 Client ID and Client Secret.
+
+For Owned Read pricing, all three identities must be the same source account:
+
+- the owner of the X Developer App;
+- the X user authorizing the App in `/setup`;
+- the user ID used with `GET /2/users/{id}/tweets`.
+
+Twimes verifies the latter two through `/2/users/me`, but X does not expose the App owner through
+this flow. The operator must therefore guarantee that each `TWITTER_OAUTH_CLIENTS` key contains the
+client issued by the corresponding source account. See the
+[X API pricing documentation](https://docs.x.com/x-api/getting-started/pricing#owned-reads).
+
+Twimes requests only these scopes:
+
+```text
+tweet.read users.read offline.access
 ```
 
-For production, store the same token as a Workers secret:
+X requires exact callback URL matching. See the
+[X OAuth 2.0 Authorization Code with PKCE documentation](https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code).
+
+## Configure Cloudflare
+
+Set `PUBLIC_ORIGIN` as a plaintext Worker variable. It must be the deployed HTTPS origin without a
+path or trailing slash, for example `https://twimes.example.com`. `wrangler.jsonc` uses
+`keep_vars: true`, so a variable managed in the Cloudflare dashboard is preserved on later deploys.
+
+Set three Workers secrets:
 
 ```bash
 pnpm wrangler secret put DISCORD_BOT_TOKEN
+pnpm wrangler secret put OAUTH_SETUP_TOKEN
+pnpm wrangler secret put TWITTER_OAUTH_CLIENTS
 ```
 
-### Discord permissions
+- `DISCORD_BOT_TOKEN` is shared by all destinations.
+- `OAUTH_SETUP_TOKEN` protects the browser setup form. Use a long random value.
+- `TWITTER_OAUTH_CLIENTS` is one JSON object keyed by source ID:
+
+  ```json
+  {
+    "account_a": {
+      "clientId": "...",
+      "clientSecret": "..."
+    },
+    "account_b": {
+      "clientId": "...",
+      "clientSecret": "..."
+    }
+  }
+  ```
+
+  Every key in `TWIMES_CONFIG.sources` must have an exact matching key in this JSON. A missing or
+  invalid entry disables OAuth setup and polling only for that source.
+
+The Discord bot needs these permissions:
 
 ```text
 Send Messages
 Embed Links
 ```
 
-## Start polling
+## Connect sources in the browser
 
-### Local
+Deploy the Worker, then open:
 
-```bash
-pnpm dev
-curl -i -X POST "http://localhost:8787/start"
+```text
+${PUBLIC_ORIGIN}/setup
 ```
 
-### Production
+For each source:
 
-```bash
-curl -i -X POST "https://<worker-url>/start"
-```
+1. Select the source ID.
+2. Enter `OAUTH_SETUP_TOKEN`.
+3. Sign in to X as the configured source account and approve access.
 
-`POST /start` requires no authentication and returns `204 No Content`. If no alarm exists, it
-schedules the first alarm for one second later. If an alarm already exists, it leaves that alarm
-unchanged. The request does not poll fxtwitter directly.
+Twimes reads `/2/users/me` after authorization. It stores the token only when the returned username
+matches the configured handle. Reauthorization must also return the same user ID, so an existing
+source cannot be rebound to another account.
 
-Call this endpoint after deployment and whenever the alarm has stopped.
+Successful authorization starts the Durable Object alarm if it is not already running. There is no
+manual `/start` endpoint.
 
 ## Polling behavior
 
-- Every alarm schedules the next alarm 10 seconds later before polling.
-- Each unique handle is fetched once from the first fxtwitter statuses page with `count=100` and
-  replies included.
-- Normal posts, replies, quotes, and reposts are forwarded as `fxtwitter.com` status URLs.
-- The first successful fetch for a handle only saves its snapshot and sends nothing.
-- Later polls save the current snapshot, then reverse the new entries from the API response before
-  sending each one to its configured destinations.
-- A fetch, response validation, or snapshot save failure skips that handle while the remaining
-  handles continue.
-- A final Discord send failure is discarded without rolling back the snapshot, so the remaining
-  posts and destinations continue and the failed send is not retried on the next poll.
-- Delivery is best effort. Discord SDK retries and old entries reappearing on the first page can
-  produce duplicate messages.
-- Polling only compares the current first page, so it does not backfill posts that have already
-  fallen off that page.
-- Adding a new handle starts with a silent first snapshot. Adding another destination for an
-  existing handle only receives future differences. Snapshots for handles no longer referenced by
-  any destination are deleted.
+- Each alarm schedules the next alarm 10 seconds later before making external requests.
+- Sources are processed sequentially.
+- The first successful fetch requests five posts, saves the highest ID, and sends nothing.
+- Later fetches request at most 100 posts with `since_id`.
+- Returned posts are filtered against the saved ID and sorted by numeric post ID in ascending order.
+- The highest eligible ID is saved before any Discord message is sent.
+- Normal posts, replies, quotes, and reposts are all included.
+- A source failure does not stop later sources. A destination failure does not stop later
+  destinations or sources.
+- X and Discord requests have no application-level retry, pagination, backfill, or delivery ledger.
 
-## Development
+Delivery is best effort and at-most-once oriented. A process stop or Discord failure after the
+checkpoint can lose a delivery, and more than 100 new posts between polls can be missed. A failed
+delivery is not retried by Twimes.
+
+## Logs
+
+Structured logs include the source ID, returned and eligible counts, returned ID range, checkpoint,
+and destination result. OAuth codes, state, PKCE verifier, tokens, client secrets, authorization
+headers, and X response bodies are not logged.
+
+Main event names:
+
+```text
+oauth.setup.started
+oauth.setup.completed
+oauth.setup.failed
+poll.source.started
+x.timeline.received
+poll.source.checkpointed
+discord.forward.completed
+discord.forward.failed
+poll.source.failed
+```
+
+## Local development
+
+Create `.dev.vars` with the three required secrets. Keep `TWITTER_OAUTH_CLIENTS` on one line:
+
+```dotenv
+DISCORD_BOT_TOKEN="..."
+OAUTH_SETUP_TOKEN="..."
+TWITTER_OAUTH_CLIENTS='{"account_a":{"clientId":"...","clientSecret":"..."}}'
+```
+
+Then pass the local loopback origin as a development variable:
 
 ```bash
-pnpm dev
+pnpm wrangler dev --var PUBLIC_ORIGIN:http://127.0.0.1:8787
+```
+
+Register `http://127.0.0.1:8787/setup/callback` in the X Apps used for local testing, then open
+`http://127.0.0.1:8787/setup`. X requires `127.0.0.1` rather than `localhost` for local callbacks.
+Plain HTTP is accepted only for loopback hosts.
+
+Local authorization starts real 10-second X API polling and can send real Discord messages. Use
+development X Apps and destinations when testing.
+
+```bash
 pnpm test
 pnpm typecheck
 pnpm lint
