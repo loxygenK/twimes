@@ -4,7 +4,6 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-06-14",
   "compatibility_flags": ["nodejs_compat"],
-  "keep_vars": true,
   "observability": {
     "enabled": true,
     "logs": {
@@ -29,6 +28,11 @@
     },
   ],
   "secrets": {
-    "required": ["DISCORD_BOT_TOKEN", "OAUTH_SETUP_TOKEN", "TWITTER_OAUTH_CLIENTS"],
+    "required": [
+      "DISCORD_BOT_TOKEN",
+      "OAUTH_SETUP_TOKEN",
+      "PUBLIC_ORIGIN",
+      "TWITTER_OAUTH_CLIENTS",
+    ],
   },
 }

@@ -81,20 +81,20 @@ X requires exact callback URL matching. See the
 
 ## Configure Cloudflare
 
-Set `PUBLIC_ORIGIN` as a plaintext Worker variable. It must be the deployed HTTPS origin without a
-path or trailing slash, for example `https://twimes.example.com`. `wrangler.jsonc` uses
-`keep_vars: true`, so a variable managed in the Cloudflare dashboard is preserved on later deploys.
-
-Set three Workers secrets:
+Set four Workers secrets. `PUBLIC_ORIGIN` is not confidential, but it is registered as a secret so
+the deployment-specific URL does not need to be committed to this public repository.
 
 ```bash
 pnpm wrangler secret put DISCORD_BOT_TOKEN
 pnpm wrangler secret put OAUTH_SETUP_TOKEN
+pnpm wrangler secret put PUBLIC_ORIGIN
 pnpm wrangler secret put TWITTER_OAUTH_CLIENTS
 ```
 
 - `DISCORD_BOT_TOKEN` is shared by all destinations.
 - `OAUTH_SETUP_TOKEN` protects the browser setup form. Use a long random value.
+- `PUBLIC_ORIGIN` is the deployed HTTPS origin without a path or trailing slash, for example
+  `https://twimes.su8ru.workers.dev`.
 - `TWITTER_OAUTH_CLIENTS` is one JSON object keyed by source ID:
 
   ```json
@@ -180,18 +180,19 @@ poll.source.failed
 
 ## Local development
 
-Create `.dev.vars` with the three required secrets. Keep `TWITTER_OAUTH_CLIENTS` on one line:
+Create `.dev.vars` with the four required values. Keep `TWITTER_OAUTH_CLIENTS` on one line:
 
 ```dotenv
 DISCORD_BOT_TOKEN="..."
 OAUTH_SETUP_TOKEN="..."
+PUBLIC_ORIGIN="http://127.0.0.1:8787"
 TWITTER_OAUTH_CLIENTS='{"account_a":{"clientId":"...","clientSecret":"..."}}'
 ```
 
-Then pass the local loopback origin as a development variable:
+Then start the local Worker:
 
 ```bash
-pnpm wrangler dev --var PUBLIC_ORIGIN:http://127.0.0.1:8787
+pnpm dev
 ```
 
 Register `http://127.0.0.1:8787/setup/callback` in the X Apps used for local testing, then open
