@@ -4,13 +4,9 @@ import { TWIMES_CONFIG, TWIMES_ROUTING } from "../config";
 import { getTwitterOAuthClientCredentials, parseTwitterOAuthClients, type Env } from "../env";
 import { createOAuthSetupHandler } from "../http/oauth-setup";
 import { createDiscordMessenger } from "../services/discord-messenger";
-import {
-  createTwitterClient,
-  type TwitterApiCallEvent,
-  type TwitterService,
-} from "../services/twitter";
+import { createTwitterClient, type TwitterService } from "../services/twitter";
 import { createDurableObjectSourceStateStore } from "../state/source-state";
-import { pollAndForward, type PollEvent } from "../usecases/poll-and-forward";
+import { pollAndForward } from "../usecases/poll-and-forward";
 
 import { ensurePollingAlarm, runPollingAlarm } from "./alarm-scheduler";
 
@@ -70,7 +66,7 @@ const createSourceTwitterClients = (
       const credentials = getTwitterOAuthClientCredentials(credentialsBySourceId, sourceId);
       clients[sourceId] = createTwitterClient({
         ...credentials,
-        recordApiCall: (event) => recordTwitterApiEvent(sourceId, event),
+        recordApiCall: (event) => recordStructuredEvent({ ...event, sourceId }),
       });
     } catch {
       clients[sourceId] = undefined;
@@ -80,15 +76,13 @@ const createSourceTwitterClients = (
   return clients;
 };
 
-const recordTwitterApiEvent = (sourceId: string, event: TwitterApiCallEvent): void => {
-  recordStructuredEvent({ ...event, sourceId });
-};
-
-const recordStructuredEvent = (event: PollEvent | Record<string, unknown>): void => {
-  const output = JSON.stringify({ ...event, service: "twimes" });
+const recordStructuredEvent = (
+  event: Record<string, unknown> & { event: string; message: string },
+): void => {
+  const output = JSON.stringify({ service: "twimes", ...event });
   if (
     event["ok"] === false ||
-    (typeof event.event === "string" && event.event.endsWith(".failed"))
+    (typeof event["event"] === "string" && event["event"].endsWith(".failed"))
   ) {
     console.error(output);
     return;
@@ -101,5 +95,6 @@ const recordAlarmFailure = (error: unknown): void => {
     errorMessage: error instanceof Error ? error.message : "Unknown alarm polling error",
     errorName: error instanceof Error ? error.name : undefined,
     event: "alarm.poll.failed",
+    message: "Polling alarm failed",
   });
 };

@@ -162,7 +162,8 @@ delivery is not retried by Twimes.
 
 Structured logs include the source ID, returned and eligible counts, returned ID range, checkpoint,
 and destination result. OAuth codes, state, PKCE verifier, tokens, client secrets, authorization
-headers, and X response bodies are not logged.
+headers, and X response bodies are not logged. Every event has a short `message` for the Cloudflare
+Observability log title and a stable `event` value for filtering.
 
 Main event names:
 
@@ -170,7 +171,6 @@ Main event names:
 oauth.setup.started
 oauth.setup.completed
 oauth.setup.failed
-poll.source.started
 x.timeline.received
 poll.source.checkpointed
 discord.forward.completed

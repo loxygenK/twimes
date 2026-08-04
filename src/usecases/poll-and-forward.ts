@@ -18,6 +18,7 @@ export type TwitterPollingClient = {
 
 export type PollEvent = Record<string, unknown> & {
   event: string;
+  message: string;
   sourceId: string;
 };
 
@@ -25,22 +26,19 @@ export const pollAndForward = async (input: {
   createTwitterClient: (sourceId: string) => TwitterPollingClient;
   discord: DiscordMessenger;
   now: () => number;
-  recordEvent?: (event: PollEvent) => void;
+  recordEvent: (event: PollEvent) => void;
   routing: TwimesRouting;
   state: SourceStateStore;
 }): Promise<void> => {
-  const recordEvent = input.recordEvent ?? recordPollEvent;
-
   for (const sourceId of input.routing.sourceIds) {
-    recordEvent({ event: "poll.source.started", sourceId });
-
     try {
-      await pollSource({ ...input, recordEvent, sourceId });
+      await pollSource({ ...input, sourceId });
     } catch (error) {
-      recordEvent({
+      input.recordEvent({
         errorMessage: error instanceof Error ? error.message : "Unknown polling error",
         errorName: error instanceof Error ? error.name : undefined,
         event: "poll.source.failed",
+        message: "Source poll failed",
         sourceId,
       });
     }
@@ -120,6 +118,7 @@ const pollSource = async (input: {
   input.recordEvent({
     event: "poll.source.checkpointed",
     lastSeenPostId: nextLastSeenId,
+    message: "Source checkpoint updated",
     sourceId: input.sourceId,
   });
 
@@ -136,6 +135,7 @@ const pollSource = async (input: {
         input.recordEvent({
           channelId,
           event: "discord.forward.completed",
+          message: "Discord forward completed",
           postId: post.id,
           sourceId: input.sourceId,
         });
@@ -145,6 +145,7 @@ const pollSource = async (input: {
           errorMessage: error instanceof Error ? error.message : "Unknown Discord error",
           errorName: error instanceof Error ? error.name : undefined,
           event: "discord.forward.failed",
+          message: "Discord forward failed",
           postId: post.id,
           sourceId: input.sourceId,
         });
@@ -158,12 +159,3 @@ const isSameAuthorization = (left: SourceAuthorization, right: SourceAuthorizati
   left.refreshToken === right.refreshToken &&
   left.expiresAt === right.expiresAt &&
   left.userId === right.userId;
-
-const recordPollEvent = (event: PollEvent): void => {
-  const output = JSON.stringify({ ...event, service: "twimes" });
-  if (event.event.endsWith(".failed")) {
-    console.error(output);
-    return;
-  }
-  console.log(output);
-};
