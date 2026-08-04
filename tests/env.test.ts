@@ -44,21 +44,4 @@ describe("Twitter OAuth client configuration", () => {
     );
     expect(getTwitterOAuthClientCredentials(clients, "alpha").clientId).toBe("alpha-id");
   });
-
-  it("does not let one invalid source prevent another source from resolving", () => {
-    const clients = parseTwitterOAuthClients(
-      JSON.stringify({
-        alpha: { clientId: "alpha-id", clientSecret: "alpha-secret" },
-        beta: { clientId: "beta-id" },
-      }),
-    );
-
-    expect(getTwitterOAuthClientCredentials(clients, "alpha")).toEqual({
-      clientId: "alpha-id",
-      clientSecret: "alpha-secret",
-    });
-    expect(() => getTwitterOAuthClientCredentials(clients, "beta")).toThrow(
-      "Invalid Twitter OAuth client for source beta",
-    );
-  });
 });

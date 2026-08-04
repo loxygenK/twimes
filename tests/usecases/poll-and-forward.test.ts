@@ -103,7 +103,6 @@ describe("pollAndForward", () => {
         accessToken: "refreshed-access",
         expiresAt: NOW + 3_600_000,
         refreshToken: "refreshed-refresh",
-        tokenType: "bearer",
       },
     });
 
@@ -121,7 +120,6 @@ describe("pollAndForward", () => {
       accessToken: "refreshed-access",
       expiresAt: NOW + 3_600_000,
       refreshToken: "refreshed-refresh",
-      tokenType: "bearer",
       userId: "original-user",
     });
     expect(twitter.listCalls[0]).toMatchObject({
@@ -267,7 +265,6 @@ const authorization = (userId: string): SourceAuthorization => ({
   accessToken: `access-${userId}`,
   expiresAt: NOW + 3_600_000,
   refreshToken: `refresh-${userId}`,
-  tokenType: "bearer",
   userId,
 });
 
@@ -302,7 +299,6 @@ const createTwitter = (options: {
           accessToken: "refreshed-access",
           expiresAt: NOW + 3_600_000,
           refreshToken: "refreshed-refresh",
-          tokenType: "bearer",
         }
       );
     },

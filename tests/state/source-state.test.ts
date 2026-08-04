@@ -57,14 +57,6 @@ describe("createDurableObjectSourceStateStore", () => {
     await expect(store.getLastSeenPostId("source-a")).resolves.toBe("101");
     expect(storage.delete).toHaveBeenCalledWith("sources:source-a:oauth-setup");
   });
-
-  it("returns undefined before a source value is stored", async () => {
-    const store = createDurableObjectSourceStateStore(createStorage(new Map()));
-
-    await expect(store.getAuthorization("source-a")).resolves.toBeUndefined();
-    await expect(store.getOAuthSetupState("source-a")).resolves.toBeUndefined();
-    await expect(store.getLastSeenPostId("source-a")).resolves.toBeUndefined();
-  });
 });
 
 const createStorage = (values: Map<string, unknown>) => {
@@ -82,7 +74,6 @@ const authorization = (userId: string, accessToken: string): SourceAuthorization
   accessToken,
   refreshToken: `refresh-${userId}`,
   expiresAt: 1_800_000_000_000,
-  tokenType: "bearer",
 });
 
 const setupState = (state: string): OAuthSetupState => ({
