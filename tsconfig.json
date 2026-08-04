@@ -5,8 +5,8 @@
     "lib": ["ES2023", "WebWorker"],
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "types": ["@cloudflare/workers-types", "vitest/globals"],
+    "types": ["@cloudflare/workers-types"],
     "verbatimModuleSyntax": true
   },
-  "include": ["src", "tests", "vitest.config.ts", "worker-configuration.d.ts"]
+  "include": ["src", "tests", "vitest.config.ts"]
 }

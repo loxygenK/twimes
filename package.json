@@ -13,8 +13,7 @@
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "wrangler:types": "wrangler types --env-interface CloudflareEnv"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@discordjs/rest": "2.6.1",
@@ -29,7 +28,6 @@
     "oxfmt": "0.54.0",
     "oxlint": "1.69.0",
     "oxlint-tsgolint": "0.23.0",
-    "prettier": "3.8.4",
     "typescript": "6.0.3",
     "vitest": "4.1.8",
     "wrangler": "4.100.0"
