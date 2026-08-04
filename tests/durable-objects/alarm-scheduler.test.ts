@@ -1,12 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import {
-  ensurePollingAlarm,
-  POLL_INTERVAL_MS,
-  runPollingAlarm,
-  scheduleNextPollingAlarm,
-  START_ALARM_DELAY_MS,
-} from "../../src/durable-objects/alarm-scheduler";
+import { ensurePollingAlarm, runPollingAlarm } from "../../src/durable-objects/alarm-scheduler";
 
 const NOW = 1_800_000_000_000;
 
@@ -30,20 +24,7 @@ describe("alarm scheduler", () => {
       storage,
     });
 
-    expect(storage.calls).toEqual(["getAlarm", `setAlarm:${NOW + START_ALARM_DELAY_MS}`]);
-  });
-
-  it("schedules the next polling alarm 10 seconds later", async () => {
-    const storage = createFakeAlarmStorage({ alarmTime: null });
-
-    const alarmTime = await scheduleNextPollingAlarm({
-      now: () => NOW,
-      storage,
-    });
-
-    expect(POLL_INTERVAL_MS).toBe(10_000);
-    expect(alarmTime).toBe(NOW + POLL_INTERVAL_MS);
-    expect(storage.calls).toEqual([`setAlarm:${NOW + POLL_INTERVAL_MS}`]);
+    expect(storage.calls).toEqual(["getAlarm", `setAlarm:${NOW + 1_000}`]);
   });
 
   it("schedules the next alarm before polling", async () => {
@@ -64,7 +45,7 @@ describe("alarm scheduler", () => {
       },
     });
 
-    expect(calls).toEqual([`setAlarm:${NOW + POLL_INTERVAL_MS}`, "poll"]);
+    expect(calls).toEqual([`setAlarm:${NOW + 10_000}`, "poll"]);
   });
 
   it("records a poll failure without rejecting", async () => {

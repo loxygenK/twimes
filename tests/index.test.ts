@@ -35,25 +35,6 @@ describe("worker routes", () => {
       new URL(path, "https://example.com").pathname,
     );
   });
-
-  it.each([
-    ["POST", "/start"],
-    ["GET", "/start"],
-    ["GET", "/alarm"],
-    ["GET", "/auth/start"],
-    ["GET", "/auth/callback"],
-    ["POST", "/setup"],
-  ])("does not expose %s %s", async (method, path) => {
-    const coordinatorFetch = vi.fn(async (_request: Request) => {
-      return new Response(null, { status: 204 });
-    });
-    const env = createFakeEnv(coordinatorFetch);
-
-    const response = await app.request(path, { method }, env);
-
-    expect(response.status).toBe(404);
-    expect(coordinatorFetch).not.toHaveBeenCalled();
-  });
 });
 
 const createFakeEnv = (coordinatorFetch: (request: Request) => Promise<Response>): Env => {

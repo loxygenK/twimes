@@ -54,8 +54,8 @@ export class TwimesCoordinator extends DurableObject<Env> {
     });
   }
 
-  override async fetch(request: Request): Promise<Response> {
-    return await this.oauthSetupHandler(request);
+  override fetch(request: Request): Promise<Response> {
+    return this.oauthSetupHandler(request);
   }
 }
 

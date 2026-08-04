@@ -1,5 +1,5 @@
-export const POLL_INTERVAL_MS = 10_000;
-export const START_ALARM_DELAY_MS = 1_000;
+const POLL_INTERVAL_MS = 10_000;
+const START_ALARM_DELAY_MS = 1_000;
 
 type AlarmStorage = Pick<DurableObjectStorage, "getAlarm" | "setAlarm">;
 
@@ -15,22 +15,13 @@ export const ensurePollingAlarm = async (input: {
   await input.storage.setAlarm(input.now() + START_ALARM_DELAY_MS);
 };
 
-export const scheduleNextPollingAlarm = async (input: {
-  now: () => number;
-  storage: Pick<DurableObjectStorage, "setAlarm">;
-}): Promise<number> => {
-  const alarmTime = input.now() + POLL_INTERVAL_MS;
-  await input.storage.setAlarm(alarmTime);
-  return alarmTime;
-};
-
 export const runPollingAlarm = async (input: {
   now: () => number;
   poll: () => Promise<void>;
   recordPollFailure: (error: unknown) => void;
   storage: Pick<DurableObjectStorage, "setAlarm">;
 }): Promise<void> => {
-  await scheduleNextPollingAlarm(input);
+  await input.storage.setAlarm(input.now() + POLL_INTERVAL_MS);
 
   try {
     await input.poll();
