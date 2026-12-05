@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 
-import { TWIMES_CONFIG, TWIMES_ROUTING } from "../config";
+import { createTwimesRouting, parseTwimesConfig } from "../config";
 import { getTwitterOAuthClientCredentials, parseTwitterOAuthClients, type Env } from "../env";
 import { createOAuthSetupHandler } from "../http/oauth-setup";
 import { createDiscordMessenger } from "../services/discord-messenger";
@@ -11,9 +11,14 @@ import { pollAndForward } from "../usecases/poll-and-forward";
 import { ensurePollingAlarm, runPollingAlarm } from "./alarm-scheduler";
 
 export class TwimesCoordinator extends DurableObject<Env> {
+  private readonly config = parseTwimesConfig(this.env.TWIMES_CONFIG);
+  private readonly routing = createTwimesRouting(this.config);
   private readonly discord = createDiscordMessenger(this.env.DISCORD_BOT_TOKEN);
   private readonly state = createDurableObjectSourceStateStore(this.ctx.storage);
-  private readonly twitterClients = createSourceTwitterClients(this.env.TWITTER_OAUTH_CLIENTS);
+  private readonly twitterClients = createSourceTwitterClients(
+    this.env.TWITTER_OAUTH_CLIENTS,
+    Object.keys(this.config.sources),
+  );
   private readonly oauthSetupHandler = createOAuthSetupHandler({
     ensureAlarm: async () => {
       await ensurePollingAlarm({ now: Date.now, storage: this.ctx.storage });
@@ -21,7 +26,7 @@ export class TwimesCoordinator extends DurableObject<Env> {
     publicOrigin: this.env.PUBLIC_ORIGIN,
     recordEvent: recordStructuredEvent,
     setupToken: this.env.OAUTH_SETUP_TOKEN,
-    sources: TWIMES_CONFIG.sources,
+    sources: this.config.sources,
     state: this.state,
     twitterClients: this.twitterClients,
   });
@@ -41,7 +46,7 @@ export class TwimesCoordinator extends DurableObject<Env> {
           discord: this.discord,
           now: Date.now,
           recordEvent: recordStructuredEvent,
-          routing: TWIMES_ROUTING,
+          routing: this.routing,
           state: this.state,
         });
       },
@@ -57,11 +62,12 @@ export class TwimesCoordinator extends DurableObject<Env> {
 
 const createSourceTwitterClients = (
   serializedClients: string,
+  sourceIds: readonly string[],
 ): Readonly<Record<string, TwitterService | undefined>> => {
   const credentialsBySourceId = parseTwitterOAuthClients(serializedClients);
-  const clients: Record<string, TwitterService | undefined> = {};
+  const clients: Record<string, TwitterService | undefined> = Object.create(null);
 
-  for (const sourceId of Object.keys(TWIMES_CONFIG.sources)) {
+  for (const sourceId of sourceIds) {
     try {
       const credentials = getTwitterOAuthClientCredentials(credentialsBySourceId, sourceId);
       clients[sourceId] = createTwitterClient({

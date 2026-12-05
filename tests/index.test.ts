@@ -48,6 +48,7 @@ const createFakeEnv = (coordinatorFetch: (request: Request) => Promise<Response>
     DISCORD_BOT_TOKEN: "discord-token",
     OAUTH_SETUP_TOKEN: "setup-token",
     PUBLIC_ORIGIN: "https://example.com",
+    TWIMES_CONFIG: '{"sources":{},"destinations":[]}',
     TWIMES_COORDINATOR: namespace,
     TWITTER_OAUTH_CLIENTS: "{}",
   } as unknown as Env;

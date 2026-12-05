@@ -1,0 +1,10 @@
+{
+  "sources": {
+    "account_a": { "handle": "account_a" },
+    "account_b": { "handle": "account_b" }
+  },
+  "destinations": [
+    { "channelId": "123456789012345678", "sourceIds": ["account_a", "account_b"] },
+    { "channelId": "234567890123456789", "sourceIds": ["account_a"] }
+  ]
+}

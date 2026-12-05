@@ -11,6 +11,7 @@ export type Env = {
   DISCORD_BOT_TOKEN: string;
   OAUTH_SETUP_TOKEN: string;
   PUBLIC_ORIGIN: string;
+  TWIMES_CONFIG: string;
   TWIMES_COORDINATOR: DurableObjectNamespace<TwimesCoordinator>;
   TWITTER_OAUTH_CLIENTS: string;
 };

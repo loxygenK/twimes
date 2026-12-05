@@ -20,6 +20,43 @@ const SOURCE_ID_PATTERN = /^[a-z0-9_-]+$/;
 const TWITTER_HANDLE_PATTERN = /^[A-Za-z0-9_]+$/;
 const DISCORD_CHANNEL_ID_PATTERN = /^[1-9]\d*$/;
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export const parseTwimesConfig = (value: string): TwimesConfig => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error("TWIMES_CONFIG must be valid JSON");
+  }
+
+  if (!isObject(parsed) || !isObject(parsed["sources"]) || !Array.isArray(parsed["destinations"])) {
+    throw new Error("TWIMES_CONFIG must contain a sources object and a destinations array");
+  }
+
+  const sources = Object.fromEntries(
+    Object.entries(parsed["sources"]).map(([sourceId, source]) => {
+      if (!isObject(source) || typeof source["handle"] !== "string") {
+        throw new Error(`TWIMES_CONFIG.sources.${sourceId}.handle must be a string`);
+      }
+      return [sourceId, { handle: source["handle"] }] as const;
+    }),
+  );
+  const destinations = parsed["destinations"].map((destination: unknown, index) => {
+    if (!isObject(destination) || typeof destination["channelId"] !== "string") {
+      throw new Error(`TWIMES_CONFIG.destinations[${index}].channelId must be a string`);
+    }
+    const sourceIds = destination["sourceIds"];
+    if (!Array.isArray(sourceIds) || !sourceIds.every((id: unknown) => typeof id === "string")) {
+      throw new Error(`TWIMES_CONFIG.destinations[${index}].sourceIds must be an array of strings`);
+    }
+    return { channelId: destination["channelId"], sourceIds };
+  });
+
+  return { sources, destinations };
+};
+
 export const createTwimesRouting = (config: TwimesConfig): TwimesRouting => {
   const configuredSourceIds = Object.keys(config.sources);
   const sourceIds: string[] = [];
@@ -92,22 +129,3 @@ export const createTwimesRouting = (config: TwimesConfig): TwimesRouting => {
     sourcesById,
   };
 };
-
-export const TWIMES_CONFIG: TwimesConfig = {
-  sources: {
-    su8ru_n: {
-      handle: "su8ru_n",
-    },
-    su8ru_c: {
-      handle: "su8ru_c",
-    },
-  },
-  destinations: [
-    {
-      channelId: "1017369261984993310",
-      sourceIds: ["su8ru_n", "su8ru_c"],
-    },
-  ],
-};
-
-export const TWIMES_ROUTING = createTwimesRouting(TWIMES_CONFIG);

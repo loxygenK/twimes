@@ -32,6 +32,7 @@
       "DISCORD_BOT_TOKEN",
       "OAUTH_SETUP_TOKEN",
       "PUBLIC_ORIGIN",
+      "TWIMES_CONFIG",
       "TWITTER_OAUTH_CLIENTS",
     ],
   },
