@@ -49,10 +49,7 @@ describe("TwimesCoordinator", () => {
     await coordinator.alarm();
 
     expect(events[0]).toBe("setAlarm");
-    expect(events.slice(1)).toEqual([
-      "get:sources:su8ru_n:authorization",
-      "get:sources:su8ru_c:authorization",
-    ]);
+    expect(events.slice(1)).toEqual(["get:sources:flisan_rs:authorization"]);
   });
 });
 
@@ -76,8 +73,7 @@ const createCoordinator = (events: string[] = []) => {
     PUBLIC_ORIGIN: "https://twimes.example.com",
     TWIMES_COORDINATOR: {},
     TWITTER_OAUTH_CLIENTS: JSON.stringify({
-      su8ru_c: { clientId: "client-c", clientSecret: "secret-c" },
-      su8ru_n: { clientId: "client-n", clientSecret: "secret-n" },
+      flisan_rs: { clientId: "client-id", clientSecret: "client-secret" },
     }),
   } as unknown as Env;
 

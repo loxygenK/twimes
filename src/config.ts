@@ -95,17 +95,14 @@ export const createTwimesRouting = (config: TwimesConfig): TwimesRouting => {
 
 export const TWIMES_CONFIG: TwimesConfig = {
   sources: {
-    su8ru_n: {
-      handle: "su8ru_n",
-    },
-    su8ru_c: {
-      handle: "su8ru_c",
+    flisan_rs: {
+      handle: "flisan_rs",
     },
   },
   destinations: [
     {
-      channelId: "1017369261984993310",
-      sourceIds: ["su8ru_n", "su8ru_c"],
+      channelId: "1294183131661860864",
+      sourceIds: ["flisan_rs"],
     },
   ],
 };
