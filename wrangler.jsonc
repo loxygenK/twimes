@@ -4,7 +4,6 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-06-14",
   "compatibility_flags": ["nodejs_compat"],
-  "keep_vars": true,
   "observability": {
     "enabled": true,
     "logs": {
@@ -28,7 +27,15 @@
       "new_sqlite_classes": ["TwimesCoordinator"],
     },
   ],
+  "vars": {
+    "PUBLIC_ORIGIN": "https://twimes.loxygen-k.workers.dev",
+  },
   "secrets": {
-    "required": ["DISCORD_BOT_TOKEN", "OAUTH_SETUP_TOKEN", "TWITTER_OAUTH_CLIENTS"],
+    "required": [
+      "DISCORD_BOT_TOKEN",
+      "OAUTH_SETUP_TOKEN",
+      "TWIMES_CONFIG",
+      "TWITTER_OAUTH_CLIENTS",
+    ],
   },
 }

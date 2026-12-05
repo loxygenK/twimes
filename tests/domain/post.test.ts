@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  assertValidPostId,
   buildPostEmbedUrl,
   comparePostIds,
-  getLatestPostId,
   isValidPostId,
   sortPostsAscending,
 } from "../../src/domain/post";
@@ -12,14 +10,12 @@ import {
 describe("post domain", () => {
   it.each(["1", "2082377523619643618"])("accepts a positive decimal post ID: %s", (postId) => {
     expect(isValidPostId(postId)).toBe(true);
-    expect(() => assertValidPostId(postId)).not.toThrow();
   });
 
   it.each([undefined, null, 1, "", "0", "01", "-1", "1.5", "abc"])(
     "rejects an invalid post ID: %s",
     (postId) => {
       expect(isValidPostId(postId)).toBe(false);
-      expect(() => assertValidPostId(postId)).toThrow("Invalid post ID");
     },
   );
 
@@ -46,13 +42,6 @@ describe("post domain", () => {
       "9",
       "2081359177629479161",
     ]);
-  });
-
-  it("returns the latest post ID and handles an empty response", () => {
-    expect(
-      getLatestPostId([{ id: "2081359177629479161" }, { id: "2082377523619643618" }, { id: "9" }]),
-    ).toBe("2082377523619643618");
-    expect(getLatestPostId([])).toBeUndefined();
   });
 
   it("builds a fxtwitter embed URL", () => {

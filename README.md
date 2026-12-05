@@ -14,26 +14,16 @@ Discord messages contain `fxtwitter.com` status URLs only for embeds.
 
 ## Configure sources and destinations
 
-Edit `TWIMES_CONFIG` in `src/config.ts`:
+Copy the [example configuration](./twimes.config.example.json) to a Git-ignored file.
 
-```ts
-export const TWIMES_CONFIG: TwimesConfig = {
-  sources: {
-    account_a: { handle: "account_a" },
-    account_b: { handle: "account_b" },
-  },
-  destinations: [
-    {
-      channelId: "discord-channel-id",
-      sourceIds: ["account_a", "account_b"],
-    },
-    {
-      channelId: "another-discord-channel-id",
-      sourceIds: ["account_a"],
-    },
-  ],
-};
+```bash
+cp twimes.config.example.json twimes.config.json
 ```
+
+Edit `twimes.config.json`. Give each X account a stable key in `sources` and set its `handle`.
+For each Discord destination, set `channelId` to the channel ID as a quoted string and list the
+source keys to forward in `sourceIds`. Keep OAuth credentials in the separate `TWITTER_OAUTH_CLIENTS`
+secret.
 
 - A source ID contains lowercase letters, digits, `_`, or `-`.
 - A handle contains only letters, digits, and `_`, without a leading `@`.
@@ -81,20 +71,22 @@ X requires exact callback URL matching. See the
 
 ## Configure Cloudflare
 
-Set `PUBLIC_ORIGIN` as a plaintext Worker variable. It must be the deployed HTTPS origin without a
-path or trailing slash, for example `https://twimes.example.com`. `wrangler.jsonc` uses
-`keep_vars: true`, so a variable managed in the Cloudflare dashboard is preserved on later deploys.
-
-Set three Workers secrets:
+Set the five Workers secrets for your deployment.
 
 ```bash
 pnpm wrangler secret put DISCORD_BOT_TOKEN
 pnpm wrangler secret put OAUTH_SETUP_TOKEN
+pnpm wrangler secret put PUBLIC_ORIGIN
+pnpm wrangler secret put TWIMES_CONFIG < twimes.config.json
 pnpm wrangler secret put TWITTER_OAUTH_CLIENTS
 ```
 
 - `DISCORD_BOT_TOKEN` is shared by all destinations.
 - `OAUTH_SETUP_TOKEN` protects the browser setup form. Use a long random value.
+- `PUBLIC_ORIGIN` is the deployed HTTPS origin without a path or trailing slash, for example
+  `https://twimes.example.workers.dev`.
+- `TWIMES_CONFIG` contains the routing JSON. To update routes, edit your local file and run
+  `pnpm wrangler secret put TWIMES_CONFIG < twimes.config.json` again.
 - `TWITTER_OAUTH_CLIENTS` is one JSON object keyed by source ID:
 
   ```json
@@ -112,6 +104,11 @@ pnpm wrangler secret put TWITTER_OAUTH_CLIENTS
 
   Every key in `TWIMES_CONFIG.sources` must have an exact matching key in this JSON. A missing or
   invalid entry disables OAuth setup and polling only for that source.
+
+When upgrading a Worker that has routes in `src/config.ts`, copy its existing sources and
+destinations into your JSON file and upload `TWIMES_CONFIG` before deploying the updated code.
+Keep each account's original source ID. The existing Worker uses that ID to look up both its
+OAuth authorization and its last seen post.
 
 The Discord bot needs these permissions:
 
@@ -162,7 +159,8 @@ delivery is not retried by Twimes.
 
 Structured logs include the source ID, returned and eligible counts, returned ID range, checkpoint,
 and destination result. OAuth codes, state, PKCE verifier, tokens, client secrets, authorization
-headers, and X response bodies are not logged.
+headers, and X response bodies are not logged. Every event has a short `message` for the Cloudflare
+Observability log title and a stable `event` value for filtering.
 
 Main event names:
 
@@ -170,7 +168,6 @@ Main event names:
 oauth.setup.started
 oauth.setup.completed
 oauth.setup.failed
-poll.source.started
 x.timeline.received
 poll.source.checkpointed
 discord.forward.completed
@@ -180,18 +177,21 @@ poll.source.failed
 
 ## Local development
 
-Create `.dev.vars` with the three required secrets. Keep `TWITTER_OAUTH_CLIENTS` on one line:
+Create `.dev.vars` with the five required values. Put each JSON value on a single line and use
+development accounts and channels.
 
 ```dotenv
 DISCORD_BOT_TOKEN="..."
 OAUTH_SETUP_TOKEN="..."
+PUBLIC_ORIGIN="http://127.0.0.1:8787"
+TWIMES_CONFIG='{"sources":{"account_a":{"handle":"account_a"}},"destinations":[{"channelId":"123456789012345678","sourceIds":["account_a"]}]}'
 TWITTER_OAUTH_CLIENTS='{"account_a":{"clientId":"...","clientSecret":"..."}}'
 ```
 
-Then pass the local loopback origin as a development variable:
+Then start the local Worker:
 
 ```bash
-pnpm wrangler dev --var PUBLIC_ORIGIN:http://127.0.0.1:8787
+pnpm dev
 ```
 
 Register `http://127.0.0.1:8787/setup/callback` in the X Apps used for local testing, then open

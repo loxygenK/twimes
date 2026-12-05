@@ -4,16 +4,7 @@ import { completeOAuthSetup, type OAuthSetupEvent, startOAuthSetup } from "../us
 
 const CALLBACK_PATH = "/setup/callback";
 const FORM_PATH = "/setup";
-const MAX_FORM_BODY_BYTES = 4_096;
 const START_PATH = "/setup/start";
-
-const SECURITY_HEADERS = {
-  "cache-control": "no-store, max-age=0",
-  "content-security-policy":
-    "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-  "referrer-policy": "no-referrer",
-  "x-content-type-options": "nosniff",
-} as const;
 
 type OAuthSetupTwitter = Pick<
   TwitterService,
@@ -33,7 +24,6 @@ export type OAuthSetupHandlerOptions = {
   ensureAlarm: () => Promise<void>;
   now?: () => number;
   publicOrigin: string;
-  randomBytes?: () => Uint8Array;
   recordEvent?: (event: OAuthSetupEvent) => void;
   setupToken: string;
   sources: Readonly<Record<string, { handle: string }>>;
@@ -65,71 +55,30 @@ export const createOAuthSetupHandler = (
       return await handleCallback(url, options, redirectUri);
     }
 
-    return secureResponse("Not found", { status: 404 });
+    return new Response("Not found", { status: 404 });
   };
 };
 
 const assertPublicOrigin = (value: string): void => {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error("PUBLIC_ORIGIN must be a valid origin");
-  }
-
+  const url = new URL(value);
   if (url.origin !== value) {
     throw new Error("PUBLIC_ORIGIN must contain only an origin without a trailing slash");
   }
-
-  if (url.protocol === "https:") {
-    return;
-  }
-
-  if (url.protocol === "http:" && isLoopbackHostname(url.hostname)) {
-    return;
-  }
-
-  throw new Error("PUBLIC_ORIGIN must use HTTPS except for local loopback development");
 };
-
-const isLoopbackHostname = (hostname: string): boolean =>
-  hostname === "localhost" ||
-  hostname.endsWith(".localhost") ||
-  hostname === "[::1]" ||
-  /^127(?:\.\d{1,3}){3}$/.test(hostname);
 
 const handleStart = async (
   request: Request,
   options: OAuthSetupHandlerOptions,
   redirectUri: string,
 ): Promise<Response> => {
-  const contentType = request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
-  if (contentType !== "application/x-www-form-urlencoded") {
-    recordHttpFailure(options.recordEvent, "start");
-    return htmlResponse(renderErrorPage("Form submission is invalid."), 415);
-  }
-
   if (request.headers.get("origin") !== options.publicOrigin) {
     recordHttpFailure(options.recordEvent, "start");
     return htmlResponse(renderErrorPage("Form origin is invalid."), 403);
   }
 
-  let bodyText: string;
-  try {
-    bodyText = await readLimitedBody(request, MAX_FORM_BODY_BYTES);
-  } catch (error) {
-    if (error instanceof FormBodyTooLargeError) {
-      recordHttpFailure(options.recordEvent, "start");
-      return htmlResponse(renderErrorPage("Form submission is too large."), 413);
-    }
-    throw error;
-  }
-
-  const body = new URLSearchParams(bodyText);
-  const sourceIds = body.getAll("sourceId");
-  const setupTokens = body.getAll("setupToken");
-  const sourceId = sourceIds.length === 1 ? sourceIds[0]! : null;
-  const setupToken = setupTokens.length === 1 ? setupTokens[0]! : null;
+  const body = new URLSearchParams(await request.text());
+  const sourceId = body.get("sourceId");
+  const setupToken = body.get("setupToken");
 
   if (!(await timingSafeTokenEqual(options.setupToken, setupToken ?? ""))) {
     recordHttpFailure(options.recordEvent, "start");
@@ -149,7 +98,6 @@ const handleStart = async (
 
   try {
     const { redirectUrl } = await startOAuthSetup({
-      randomBytes: options.randomBytes,
       recordEvent: options.recordEvent,
       redirectUri,
       sourceId,
@@ -167,9 +115,8 @@ const handleCallback = async (
   options: OAuthSetupHandlerOptions,
   redirectUri: string,
 ): Promise<Response> => {
-  const states = url.searchParams.getAll("state");
-  const receivedState = states.length === 1 ? states[0]! : null;
-  const sourceId = receivedState === null ? null : extractSourceId(receivedState);
+  const receivedState = url.searchParams.get("state");
+  const sourceId = receivedState?.split(".", 1)[0] ?? null;
   const source =
     sourceId !== null && Object.hasOwn(options.sources, sourceId)
       ? options.sources[sourceId]
@@ -180,8 +127,7 @@ const handleCallback = async (
     return setupResultRedirect("error");
   }
 
-  const codes = url.searchParams.getAll("code");
-  const code = codes.length === 1 ? codes[0]! : null;
+  const code = url.searchParams.get("code");
   const authorizationDenied = url.searchParams.has("error");
 
   try {
@@ -194,25 +140,15 @@ const handleCallback = async (
       receivedState,
       recordEvent: options.recordEvent,
       redirectUri,
-      resolveTwitter: () => options.twitterClients[sourceId],
       sourceId,
       state: options.state,
+      twitter: options.twitterClients[sourceId],
     });
     return setupResultRedirect("connected", sourceId);
   } catch {
     // The use case records a sanitized event. Callback secrets and provider errors stay private.
     return setupResultRedirect("error", sourceId);
   }
-};
-
-const extractSourceId = (state: string): string | null => {
-  const separatorIndex = state.indexOf(".");
-  if (separatorIndex <= 0 || separatorIndex === state.length - 1) {
-    return null;
-  }
-
-  const sourceId = state.slice(0, separatorIndex);
-  return /^[a-z0-9_-]+$/.test(sourceId) ? sourceId : null;
 };
 
 const timingSafeTokenEqual = async (expected: string, actual: string): Promise<boolean> => {
@@ -230,41 +166,6 @@ const timingSafeTokenEqual = async (expected: string, actual: string): Promise<b
   }
 
   return difference === 0;
-};
-
-class FormBodyTooLargeError extends Error {}
-
-const readLimitedBody = async (request: Request, maximumBytes: number): Promise<string> => {
-  const contentLength = request.headers.get("content-length");
-  if (contentLength !== null) {
-    const declaredBytes = Number(contentLength);
-    if (Number.isFinite(declaredBytes) && declaredBytes > maximumBytes) {
-      throw new FormBodyTooLargeError();
-    }
-  }
-
-  if (request.body === null) {
-    return "";
-  }
-
-  const reader = request.body.getReader();
-  const decoder = new TextDecoder();
-  let body = "";
-  let receivedBytes = 0;
-
-  while (true) {
-    const chunk = await reader.read();
-    if (chunk.done) {
-      return body + decoder.decode();
-    }
-
-    receivedBytes += chunk.value.byteLength;
-    if (receivedBytes > maximumBytes) {
-      await reader.cancel();
-      throw new FormBodyTooLargeError();
-    }
-    body += decoder.decode(chunk.value, { stream: true });
-  }
 };
 
 const renderSetupForm = (
@@ -302,9 +203,9 @@ const renderSetupForm = (
     <h1>Twimes OAuth setup</h1>
     ${resultMessage}
     <form action="${START_PATH}" method="post">
-      <label>Source <select name="sourceId" required>${sourceOptions}</select></label>
-      <label>Setup token <input name="setupToken" type="password" required></label>
-      <button type="submit">Connect with X</button>
+      <label>Source <select name="sourceId">${sourceOptions}</select></label>
+      <label>Setup token <input name="setupToken" type="password"></label>
+      <button>Connect with X</button>
     </form>
   </main>
 </body>
@@ -326,13 +227,13 @@ const escapeHtml = (value: string): string =>
     .replaceAll(">", "&gt;");
 
 const htmlResponse = (body: string, status = 200): Response =>
-  secureResponse(body, {
+  new Response(body, {
     headers: { "content-type": "text/html; charset=utf-8" },
     status,
   });
 
 const redirectResponse = (location: string): Response =>
-  secureResponse(null, { headers: { location }, status: 303 });
+  new Response(null, { headers: { location }, status: 303 });
 
 const setupResultRedirect = (result: "connected" | "error", sourceId?: string): Response => {
   const query = new URLSearchParams({ result });
@@ -340,14 +241,6 @@ const setupResultRedirect = (result: "connected" | "error", sourceId?: string): 
     query.set("sourceId", sourceId);
   }
   return redirectResponse(`${FORM_PATH}?${query.toString()}`);
-};
-
-const secureResponse = (body: BodyInit | null, init: ResponseInit): Response => {
-  const headers = new Headers(init.headers);
-  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
-    headers.set(name, value);
-  }
-  return new Response(body, { ...init, headers });
 };
 
 const recordHttpFailure = (

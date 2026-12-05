@@ -68,14 +68,9 @@ export type TwitterApiCallEvent = {
   status?: number;
 };
 
-export class TwitterApiError extends Error {
-  constructor(
-    readonly operation: TwitterApiOperation,
-    readonly status?: number,
-    readonly requestId?: string,
-    options?: { timeout?: boolean },
-  ) {
-    const reason = options?.timeout
+class TwitterApiError extends Error {
+  constructor(operation: TwitterApiOperation, status?: number, timeout = false) {
+    const reason = timeout
       ? "timed out"
       : status === undefined
         ? "failed"
@@ -136,9 +131,7 @@ export const createTwitterClient = (config: TwitterClientConfig): TwitterService
     } catch {
       finish();
       const timedOut = abortController.signal.aborted;
-      const apiError = new TwitterApiError(input.operation, undefined, undefined, {
-        timeout: timedOut,
-      });
+      const apiError = new TwitterApiError(input.operation, undefined, timedOut);
       recordApiCall({
         durationMs: now() - startedAt,
         endpoint: input.endpoint,
@@ -192,8 +185,6 @@ export const createTwitterClient = (config: TwitterClientConfig): TwitterService
         accessToken: tokenResponse.access_token,
         expiresAt: now() + tokenResponse.expires_in * 1000,
         refreshToken: tokenResponse.refresh_token,
-        scope: tokenResponse.scope,
-        tokenType: tokenResponse.token_type,
       };
       recordApiCall({
         durationMs: now() - request.startedAt,
@@ -424,8 +415,6 @@ type TokenResponse = {
   access_token: string;
   expires_in: number;
   refresh_token: string;
-  scope?: string;
-  token_type: string;
 };
 
 const asTokenResponse = (value: unknown): TokenResponse => {
@@ -436,17 +425,13 @@ const asTokenResponse = (value: unknown): TokenResponse => {
   const accessToken = value["access_token"];
   const expiresIn = value["expires_in"];
   const refreshToken = value["refresh_token"];
-  const scope = value["scope"];
-  const tokenType = value["token_type"];
 
   if (
     !isNonEmptyString(accessToken) ||
     typeof expiresIn !== "number" ||
     !Number.isFinite(expiresIn) ||
     expiresIn <= 0 ||
-    !isNonEmptyString(refreshToken) ||
-    !isNonEmptyString(tokenType) ||
-    (scope !== undefined && typeof scope !== "string")
+    !isNonEmptyString(refreshToken)
   ) {
     throw new Error("X token response had an unexpected shape.");
   }
@@ -455,8 +440,6 @@ const asTokenResponse = (value: unknown): TokenResponse => {
     access_token: accessToken,
     expires_in: expiresIn,
     refresh_token: refreshToken,
-    scope,
-    token_type: tokenType,
   };
 };
 
@@ -516,9 +499,7 @@ const throwIfResponseTimedOut = (input: {
     return;
   }
 
-  const error = new TwitterApiError(input.operation, undefined, input.request.requestId, {
-    timeout: true,
-  });
+  const error = new TwitterApiError(input.operation, undefined, true);
   input.recordApiCall({
     durationMs: input.durationMs,
     endpoint: input.endpoint,
@@ -544,7 +525,7 @@ const throwResponseError = (input: {
   sinceId?: string;
   status: number;
 }): never => {
-  const error = new TwitterApiError(input.operation, input.status, input.requestId);
+  const error = new TwitterApiError(input.operation, input.status);
   input.recordApiCall({
     durationMs: input.durationMs,
     endpoint: input.endpoint,

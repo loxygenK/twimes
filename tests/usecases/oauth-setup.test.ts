@@ -5,7 +5,6 @@ import type { TwitterService } from "../../src/services/twitter";
 import type { SourceStateStore } from "../../src/state/source-state";
 import {
   completeOAuthSetup,
-  OAuthSetupError,
   OAUTH_SETUP_TTL_MS,
   startOAuthSetup,
 } from "../../src/usecases/oauth-setup";
@@ -13,15 +12,12 @@ import {
 const NOW = 1_800_000_000_000;
 const SOURCE_ID = "su8ru_n";
 const REDIRECT_URI = "https://twimes.example/setup/callback";
-const EXPECTED_STATE = `${SOURCE_ID}.${"AA".repeat(21)}A`;
-
 describe("startOAuthSetup", () => {
   it("source ID付きstateを生成し、source単位でsetup stateを保存する", async () => {
     const state = createStateStore();
     const twitter = createTwitter();
 
     const result = await startOAuthSetup({
-      randomBytes: () => new Uint8Array(32),
       redirectUri: REDIRECT_URI,
       sourceId: SOURCE_ID,
       state,
@@ -29,31 +25,11 @@ describe("startOAuthSetup", () => {
     });
 
     expect(result).toEqual({ redirectUrl: "https://x.com/authorize" });
-    expect(twitter.createAuthorizationRequest).toHaveBeenCalledWith({
-      redirectUri: REDIRECT_URI,
-      state: EXPECTED_STATE,
-    });
-    expect(await state.getOAuthSetupState(SOURCE_ID)).toEqual(
-      setupState({ state: EXPECTED_STATE }),
-    );
+    const authorizationRequest = vi.mocked(twitter.createAuthorizationRequest).mock.calls[0]?.[0];
+    expect(authorizationRequest?.redirectUri).toBe(REDIRECT_URI);
+    expect(authorizationRequest?.state).toMatch(/^su8ru_n\.[A-Za-z0-9_-]{43}$/);
+    expect((await state.getOAuthSetupState(SOURCE_ID))?.state).toBe(authorizationRequest?.state);
     expect(await state.getOAuthSetupState("su8ru_c")).toBeUndefined();
-  });
-
-  it("clientが異なるstateを返した場合は保存しない", async () => {
-    const state = createStateStore();
-    const twitter = createTwitter({ setupState: setupState({ state: "wrong.state" }) });
-
-    await expect(
-      startOAuthSetup({
-        randomBytes: () => new Uint8Array(32),
-        redirectUri: REDIRECT_URI,
-        sourceId: SOURCE_ID,
-        state,
-        twitter,
-      }),
-    ).rejects.toThrow("inconsistent setup state");
-
-    expect(await state.getOAuthSetupState(SOURCE_ID)).toBeUndefined();
   });
 });
 
@@ -67,13 +43,13 @@ describe("completeOAuthSetup", () => {
       authorizationDenied: false,
       code: "oauth-code",
       ensureAlarm,
-      handle: "@su8ru_n",
+      handle: "su8ru_n",
       now: () => NOW,
       receivedState: setupState().state,
       redirectUri: REDIRECT_URI,
-      resolveTwitter: () => twitter,
       sourceId: SOURCE_ID,
       state,
+      twitter,
     });
 
     expect(twitter.exchangeAuthorizationCode).toHaveBeenCalledWith({
@@ -90,28 +66,6 @@ describe("completeOAuthSetup", () => {
     expect(ensureAlarm).toHaveBeenCalledOnce();
   });
 
-  it("再認可では保存済みuser IDを維持してtokenだけを更新する", async () => {
-    const state = createStateStore({
-      authorization: authorization({ accessToken: "old-access", userId: "42" }),
-      setup: setupState(),
-    });
-
-    await completeOAuthSetup({
-      authorizationDenied: false,
-      code: "oauth-code",
-      ensureAlarm: async () => undefined,
-      handle: "su8ru_n",
-      now: () => NOW,
-      receivedState: setupState().state,
-      redirectUri: REDIRECT_URI,
-      resolveTwitter: () => createTwitter({ user: { id: "42", username: "su8ru_n" } }),
-      sourceId: SOURCE_ID,
-      state,
-    });
-
-    expect(await state.getAuthorization(SOURCE_ID)).toEqual({ ...tokenSet(), userId: "42" });
-  });
-
   it("state不一致はpending stateを消費しない", async () => {
     const state = createStateStore({ setup: setupState() });
     const twitter = createTwitter();
@@ -125,13 +79,11 @@ describe("completeOAuthSetup", () => {
         now: () => NOW,
         receivedState: "su8ru_n.tampered",
         redirectUri: REDIRECT_URI,
-        resolveTwitter: () => twitter,
         sourceId: SOURCE_ID,
         state,
+        twitter,
       }),
-    ).rejects.toMatchObject(
-      new OAuthSetupError("OAuth callback state is invalid", 400, "invalid_state"),
-    );
+    ).rejects.toThrow("OAuth callback state is invalid");
 
     expect(await state.getOAuthSetupState(SOURCE_ID)).toEqual(setupState());
     expect(twitter.exchangeAuthorizationCode).not.toHaveBeenCalled();
@@ -151,11 +103,11 @@ describe("completeOAuthSetup", () => {
         now: () => NOW,
         receivedState: setupState().state,
         redirectUri: REDIRECT_URI,
-        resolveTwitter: () => createTwitter(),
         sourceId: SOURCE_ID,
         state,
+        twitter: createTwitter(),
       }),
-    ).rejects.toMatchObject(new OAuthSetupError("OAuth setup has expired", 400, "expired_state"));
+    ).rejects.toThrow("OAuth setup has expired");
 
     expect(await state.getOAuthSetupState(SOURCE_ID)).toBeUndefined();
   });
@@ -170,15 +122,13 @@ describe("completeOAuthSetup", () => {
       now: () => NOW,
       receivedState: setupState().state,
       redirectUri: REDIRECT_URI,
-      resolveTwitter: () => createTwitter(),
       sourceId: SOURCE_ID,
       state,
+      twitter: createTwitter(),
     };
 
-    await expect(completeOAuthSetup(input)).rejects.toMatchObject({
-      code: "authorization_denied",
-    });
-    await expect(completeOAuthSetup(input)).rejects.toMatchObject({ code: "invalid_state" });
+    await expect(completeOAuthSetup(input)).rejects.toThrow("OAuth authorization was denied");
+    await expect(completeOAuthSetup(input)).rejects.toThrow("OAuth setup must be started again");
   });
 
   it("usernameが異なる場合は既存認可を変更しない", async () => {
@@ -194,11 +144,11 @@ describe("completeOAuthSetup", () => {
         now: () => NOW,
         receivedState: setupState().state,
         redirectUri: REDIRECT_URI,
-        resolveTwitter: () => createTwitter({ user: { id: "42", username: "someone_else" } }),
         sourceId: SOURCE_ID,
         state,
+        twitter: createTwitter({ user: { id: "42", username: "someone_else" } }),
       }),
-    ).rejects.toMatchObject({ code: "invalid_account" });
+    ).rejects.toThrow("authorized account does not match");
 
     expect(await state.getAuthorization(SOURCE_ID)).toEqual(existing);
     expect(await state.getOAuthSetupState(SOURCE_ID)).toBeUndefined();
@@ -217,11 +167,11 @@ describe("completeOAuthSetup", () => {
         now: () => NOW,
         receivedState: setupState().state,
         redirectUri: REDIRECT_URI,
-        resolveTwitter: () => createTwitter({ user: { id: "84", username: "su8ru_n" } }),
         sourceId: SOURCE_ID,
         state,
+        twitter: createTwitter({ user: { id: "84", username: "su8ru_n" } }),
       }),
-    ).rejects.toMatchObject({ code: "invalid_account" });
+    ).rejects.toThrow("already bound to a different account");
 
     expect(await state.getAuthorization(SOURCE_ID)).toEqual(existing);
   });
@@ -234,12 +184,11 @@ type FakeTwitter = Pick<
 
 const createTwitter = (
   input: {
-    setupState?: OAuthSetupState;
     user?: { id: string; username: string };
   } = {},
 ): FakeTwitter => ({
   createAuthorizationRequest: vi.fn(async ({ state }) => ({
-    setupState: input.setupState ?? setupState({ state }),
+    setupState: setupState({ state }),
     url: "https://x.com/authorize",
   })),
   exchangeAuthorizationCode: vi.fn(async () => tokenSet()),
@@ -285,7 +234,6 @@ const tokenSet = (overrides: Partial<OAuthTokenSet> = {}): OAuthTokenSet => ({
   accessToken: "new-access",
   expiresAt: NOW + 3_600_000,
   refreshToken: "new-refresh",
-  tokenType: "bearer",
   ...overrides,
 });
 

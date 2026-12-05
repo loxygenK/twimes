@@ -4,32 +4,15 @@ import type { SourceStateStore } from "../state/source-state";
 
 export const OAUTH_SETUP_TTL_MS = 10 * 60 * 1000;
 
-type OAuthSetupErrorCode =
-  | "authorization_denied"
-  | "authorization_unavailable"
-  | "expired_state"
-  | "invalid_account"
-  | "invalid_callback"
-  | "invalid_state";
-
-export class OAuthSetupError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code: OAuthSetupErrorCode,
-  ) {
-    super(message);
-    this.name = "OAuthSetupError";
-  }
-}
-
 export type OAuthSetupEvent =
   | {
       event: "oauth.setup.started";
+      message: "OAuth setup started";
       sourceId: string;
     }
   | {
       event: "oauth.setup.completed";
+      message: "OAuth setup completed";
       sourceId: string;
       userId: string;
     }
@@ -56,7 +39,6 @@ type OAuthSetupStateStore = Pick<
 >;
 
 export const startOAuthSetup = async (input: {
-  randomBytes?: () => Uint8Array;
   recordEvent?: (event: OAuthSetupEvent) => void;
   redirectUri: string;
   sourceId: string;
@@ -64,23 +46,19 @@ export const startOAuthSetup = async (input: {
   twitter: Pick<OAuthSetupTwitter, "createAuthorizationRequest">;
 }): Promise<{ redirectUrl: string }> => {
   try {
-    const randomBytes = input.randomBytes?.() ?? crypto.getRandomValues(new Uint8Array(32));
-    if (randomBytes.byteLength !== 32) {
-      throw new Error("OAuth state random source must return exactly 32 bytes");
-    }
-
+    const randomBytes = crypto.getRandomValues(new Uint8Array(32));
     const oauthState = `${input.sourceId}.${encodeBase64Url(randomBytes)}`;
     const authorizationRequest = await input.twitter.createAuthorizationRequest({
       redirectUri: input.redirectUri,
       state: oauthState,
     });
 
-    if (authorizationRequest.setupState.state !== oauthState) {
-      throw new Error("OAuth client returned an inconsistent setup state");
-    }
-
     await input.state.setOAuthSetupState(input.sourceId, authorizationRequest.setupState);
-    input.recordEvent?.({ event: "oauth.setup.started", sourceId: input.sourceId });
+    input.recordEvent?.({
+      event: "oauth.setup.started",
+      message: "OAuth setup started",
+      sourceId: input.sourceId,
+    });
 
     return { redirectUrl: authorizationRequest.url };
   } catch (error) {
@@ -98,43 +76,39 @@ export const completeOAuthSetup = async (input: {
   receivedState: string;
   recordEvent?: (event: OAuthSetupEvent) => void;
   redirectUri: string;
-  resolveTwitter: () => OAuthSetupTwitter | undefined;
   sourceId: string;
   state: OAuthSetupStateStore;
+  twitter: OAuthSetupTwitter | undefined;
 }): Promise<void> => {
   try {
     const setupState = await input.state.getOAuthSetupState(input.sourceId);
     if (setupState === undefined) {
-      throw new OAuthSetupError("OAuth setup must be started again", 400, "invalid_state");
+      throw new Error("OAuth setup must be started again");
     }
 
     if (setupState.state !== input.receivedState) {
-      throw new OAuthSetupError("OAuth callback state is invalid", 400, "invalid_state");
+      throw new Error("OAuth callback state is invalid");
     }
 
     const now = input.now ?? Date.now;
     if (setupState.createdAt + OAUTH_SETUP_TTL_MS < now()) {
       await input.state.clearOAuthSetupState(input.sourceId);
-      throw new OAuthSetupError("OAuth setup has expired", 400, "expired_state");
+      throw new Error("OAuth setup has expired");
     }
 
     // A verified callback can only be used once, including denied and incomplete callbacks.
     await input.state.clearOAuthSetupState(input.sourceId);
 
     if (input.authorizationDenied) {
-      throw new OAuthSetupError("OAuth authorization was denied", 400, "authorization_denied");
+      throw new Error("OAuth authorization was denied");
     }
     if (input.code === null || input.code.length === 0) {
-      throw new OAuthSetupError("OAuth callback is incomplete", 400, "invalid_callback");
+      throw new Error("OAuth callback is incomplete");
     }
 
-    const twitter = input.resolveTwitter();
+    const twitter = input.twitter;
     if (twitter === undefined) {
-      throw new OAuthSetupError(
-        "OAuth client is not configured for this source",
-        503,
-        "authorization_unavailable",
-      );
+      throw new Error("OAuth client is not configured for this source");
     }
 
     const tokens = await twitter.exchangeAuthorizationCode({
@@ -145,11 +119,7 @@ export const completeOAuthSetup = async (input: {
     const authenticatedUser = await twitter.getAuthenticatedUser(tokens.accessToken);
 
     if (normalizeHandle(authenticatedUser.username) !== normalizeHandle(input.handle)) {
-      throw new OAuthSetupError(
-        "The authorized account does not match this source",
-        400,
-        "invalid_account",
-      );
+      throw new Error("The authorized account does not match this source");
     }
 
     const currentAuthorization = await input.state.getAuthorization(input.sourceId);
@@ -157,22 +127,19 @@ export const completeOAuthSetup = async (input: {
       currentAuthorization !== undefined &&
       currentAuthorization.userId !== authenticatedUser.id
     ) {
-      throw new OAuthSetupError(
-        "This source is already bound to a different account",
-        400,
-        "invalid_account",
-      );
+      throw new Error("This source is already bound to a different account");
     }
 
     const authorization: SourceAuthorization = {
       ...tokens,
-      userId: currentAuthorization?.userId ?? authenticatedUser.id,
+      userId: authenticatedUser.id,
     };
     await input.state.setAuthorization(input.sourceId, authorization);
     await input.ensureAlarm();
 
     input.recordEvent?.({
       event: "oauth.setup.completed",
+      message: "OAuth setup completed",
       sourceId: input.sourceId,
       userId: authorization.userId,
     });

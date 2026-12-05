@@ -1,6 +1,47 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
-import { createTwimesRouting } from "../src/config";
+import { createTwimesRouting, parseTwimesConfig } from "../src/config";
+
+describe("parseTwimesConfig", () => {
+  it("loads the sample configuration as a Worker secret", () => {
+    const sample = readFileSync(new URL("../twimes.config.example.json", import.meta.url), "utf8");
+    const routing = createTwimesRouting(parseTwimesConfig(sample));
+
+    expect(routing.channelIdsBySourceId.get("account_a")).toEqual([
+      "123456789012345678",
+      "234567890123456789",
+    ]);
+    expect(routing.channelIdsBySourceId.get("account_b")).toEqual(["123456789012345678"]);
+  });
+
+  it("rejects invalid JSON", () => {
+    expect(() => parseTwimesConfig("{")).toThrow("TWIMES_CONFIG must be valid JSON");
+  });
+
+  it.each([
+    [null, "sources object and a destinations array"],
+    [{ sources: [], destinations: [] }, "sources object and a destinations array"],
+    [{ sources: {} }, "sources object and a destinations array"],
+    [{ sources: { main: { handle: 123 } }, destinations: [] }, "sources.main.handle"],
+    [{ sources: {}, destinations: [null] }, "destinations[0].channelId"],
+    [
+      { sources: {}, destinations: [{ channelId: 123, sourceIds: [] }] },
+      "destinations[0].channelId",
+    ],
+    [
+      { sources: {}, destinations: [{ channelId: "123", sourceIds: "main" }] },
+      "destinations[0].sourceIds",
+    ],
+    [
+      { sources: {}, destinations: [{ channelId: "123", sourceIds: [1] }] },
+      "destinations[0].sourceIds",
+    ],
+  ] as const)("rejects malformed configuration %j", (value, field) => {
+    expect(() => parseTwimesConfig(JSON.stringify(value))).toThrow(field);
+  });
+});
 
 describe("createTwimesRouting", () => {
   it("routes one source to multiple destinations in configuration order", () => {
